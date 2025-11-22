@@ -1,36 +1,34 @@
-
 import google.generativeai as genai
 import json
 from typing import Tuple, Dict, Optional
 import pandas as pd
 import os, sys
 import re
-import src.utils.mongodb_connection as mondb
-from src.utils.get_logger import get_logger
-from src.pipeline.transformation.get_num import get_num_field_quantity as num
-from src.pipeline.transformation.get_unit import get_unit_field_quantity as unit
+import albert_icook_crawler.src.utils.mongodb_connection as mondb
+from albert_icook_crawler.src.utils.get_logger import get_logger
+from albert_icook_crawler.src.pipeline.transformation.get_num import get_num_field_quantity as num
+from albert_icook_crawler.src.pipeline.transformation.get_unit import get_unit_field_quantity as unit
 from pathlib import Path
 from datetime import datetime
 from dotenv import load_dotenv
 
-ROOT_DIR = Path(__file__).resolve().parents[3] # root is dir src
-ENV_PATH = Path(ROOT_DIR/"src"/"utils"/".env")
+ROOT_DIR = Path(__file__).resolve().parents[4] # Root: /opt/airflow/src/albert_icook_crawler
+ENV_PATH = Path(ROOT_DIR/ "src" / "utils"/ ".env")
 load_dotenv(ENV_PATH)
 
 FILENAME = os.path.basename(__file__).split(".")[0]
-LOG_FILE_DIR = ROOT_DIR / "logs" / f"logs={datetime.today().date}"
+LOG_FILE_DIR = ROOT_DIR / "src" / "logs" / f"logs={datetime.today().date()}"
 LOG_FILE_DIR.mkdir(parents=True, exist_ok=True)
-LOG_FILE_PATH = LOG_FILE_DIR /  f"{FILENAME}_{datetime.today().date}.log"
+LOG_FILE_PATH = LOG_FILE_DIR /  f"{FILENAME}_{datetime.today().date()}.log"
 
-ROOT_DIR = Path(__file__).resolve().parents[4]
-CSV_FILE_PATH = ROOT_DIR / "data" / "daily" / f"Created_on_{datetime.today().date}" / f"icook_recipe_{datetime.today().date}.csv"
-DATABASE = "mydatabase"
+
+CSV_FILE_PATH = ROOT_DIR / "data" / "daily" / f"Created_on_{datetime.today().date()}" / f"icook_recipe_{datetime.today().date()}.csv"
 COLLECTION = "recipe_ingredients"
 
 DATA_ROOT_DIR = Path(__file__).resolve().parents[4]
 SAVED_FILE_DIR = DATA_ROOT_DIR / "data" / "db_ingredients"
 SAVED_FILE_DIR.mkdir(parents=True, exist_ok=True)
-SAVED_FILE_PATH =  SAVED_FILE_DIR / f"icook_recipe_2025-11-19_{DATABASE}_{COLLECTION}.csv"
+SAVED_FILE_PATH =  SAVED_FILE_DIR / f"icook_recipe_{datetime.today().date()}_{COLLECTION}.csv"
 
 # Gemini Configuration
 API_KEY = os.getenv("API_KEY")
@@ -56,11 +54,13 @@ def unwind(df:pd.DataFrame, col_name:str)-> pd.DataFrame | None:
     )
     return df_exploded
 
-def unit_g_convertion(s:str)-> str:
+def unit_convertion(s:str)-> str:
     if s == "克" or s == "公克":
         return "g"
     elif s == "公斤":
         return "kg"
+    elif s == "CC" or s == "毫升" or s == "ml":
+        return "cc"
     else:
         return s
 
@@ -291,29 +291,29 @@ def main():
 
     logger.info(f"Starting execution of {FILENAME}")
 
-    logger.info("Connecting to MongoDB...")
-    try:
-        conn = mondb.connect_to_local_mongodb()
-    except Exception as e:
-        logger.error(f"Failed to establish MongoDB connection: {e}")
+    # logger.info("Connecting to MongoDB...")
+    # try:
+    #     conn = mondb.connect_to_local_mongodb()
+    # except Exception as e:
+    #     logger.error(f"Failed to establish MongoDB connection: {e}")
 
-        logger.critical(f"Aborting execution of {FILENAME} due to fatal error")
-        sys.exit(1)
+    #     logger.critical(f"Aborting execution of {FILENAME} due to fatal error")
+    #     sys.exit(1)
 
-    logger.info(f"Connected to MongoDB")
+    # logger.info(f"Connected to MongoDB")
 
-    logger.info("Connecting to Database, mydatabase...")
-    try:
-        db = conn[DATABASE]
-        logger.info("Connected to Database, mydatabase...")
-    except Exception as e:
-        logger.error(f"Failed to connect to Database: {e}")
-        conn.close()
-        logger.critical(f"Closed connection to MongoDB")
-        logger.critical(f"Aborting execution of {FILENAME} due to fatal error")
-        sys.exit(1)
+    # logger.info("Connecting to Database, mydatabase...")
+    # try:
+    #     db = conn[DATABASE]
+    #     logger.info("Connected to Database, mydatabase...")
+    # except Exception as e:
+    #     logger.error(f"Failed to connect to Database: {e}")
+    #     conn.close()
+    #     logger.critical(f"Closed connection to MongoDB")
+    #     logger.critical(f"Aborting execution of {FILENAME} due to fatal error")
+    #     sys.exit(1)
 
-    collection = db[COLLECTION]
+    # collection = db[COLLECTION]
     try:
         with open(file=CSV_FILE_PATH, mode="r", encoding="utf-8-sig") as csv:
             raw_df = pd.read_csv(csv)
@@ -359,7 +359,7 @@ def main():
         ingredient_df_explode["unit_name"] = ingredient_df_explode["quantity"].apply(unit)
         logger.info("Retrieved unit only from quantity")
 
-        ingredient_df_explode["unit_name"] = ingredient_df_explode["unit_name"].apply(unit_g_convertion)
+        ingredient_df_explode["unit_name"] = ingredient_df_explode["unit_name"].apply(unit_convertion)
 
         # Get num
         ingredient_df_explode["unit_number"] = ingredient_df_explode["quantity"].apply(num)
@@ -393,33 +393,33 @@ def main():
             df_final = ingredient_df_explode
         ### Processing LLM out of Gemini 2.5 flash
 
-        df_final["unit_number"] = df_final["unit_number"].apply(lambda x: float(x))
+        df_final["unit_number"] = df_final["unit_number"].apply(lambda x: float(x)) 
 
         # Save the final result into CSV file
         df_final.to_csv(SAVED_FILE_PATH, index=False)
 
         # Convert DataFrame into Dict
-        logger.info("Converting dataframe to list of dictionaries...")
-        result_list = df_final.to_dict(orient="records")
+        # logger.info("Converting dataframe to list of dictionaries...")
+        # result_list = df_final.to_dict(orient="records")
 
         # Load to MongoDB(MySQL)
-        try:
-            lines = len(result_list)
-            collection.insert_many(result_list)
-            result_list.clear()
-            logger.info(f"Inserted {lines} records")
-            logger.info(f"Execution completed")
+        # try:
+        #     lines = len(result_list)
+        #     collection.insert_many(result_list)
+        #     result_list.clear()
+        #     logger.info(f"Inserted {lines} records")
+        #     logger.info(f"Execution completed")
 
 
-        except Exception as e:
-            logger.error(f"Failed to upload converted file to {collection}: {e}")
+        # except Exception as e:
+            # logger.error(f"Failed to upload converted file to {collection}: {e}")
 
     except Exception as e:
         logger.error(f"{e}")
 
     finally:
-        conn.close()
-        logger.info(f"Disconnect to MongoDB")
+        # conn.close()
+        # logger.info(f"Disconnect to MongoDB")
         logger.info(f"Finished execution of {FILENAME}")
 
 
