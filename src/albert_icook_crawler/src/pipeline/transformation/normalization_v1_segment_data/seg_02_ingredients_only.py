@@ -11,6 +11,7 @@ from albert_icook_crawler.src.pipeline.transformation.get_unit import get_unit_f
 from pathlib import Path
 from datetime import datetime
 from dotenv import load_dotenv
+from zoneinfo import ZoneInfo
 
 ROOT_DIR = Path(__file__).resolve().parents[4] # Root: /opt/airflow/src/albert_icook_crawler
 ENV_PATH = Path(ROOT_DIR/ "src" / "utils"/ ".env")
@@ -30,6 +31,8 @@ SAVED_FILE_DIR = DATA_ROOT_DIR / "data" / "db_ingredients"
 SAVED_FILE_DIR.mkdir(parents=True, exist_ok=True)
 SAVED_FILE_PATH =  SAVED_FILE_DIR / f"icook_recipe_{datetime.today().date()}_{COLLECTION}.csv"
 
+TZ = ZoneInfo("Asia/Taipei")
+
 # Gemini Configuration
 API_KEY = os.getenv("API_KEY")
 genai.configure(api_key=API_KEY)
@@ -46,7 +49,7 @@ def remove_parentheses(s:str) -> str:
     return s
 
 def unwind(df:pd.DataFrame, col_name:str)-> pd.DataFrame | None:
-    mix_separator_pattern = r"[,，/| ]+"
+    mix_separator_pattern = r"[,，/|]+"
     df_exploded = (
         df.assign(ingredients=df[col_name].str.split(pat=mix_separator_pattern, regex=True))
         .explode(col_name)
@@ -159,6 +162,8 @@ def construct_hybrid_language_prompt(target_rows: pd.DataFrame) -> str:
 
     # Core Objective
     We need to standardize units for Carbon Footprint calculation, but keep natural units readable in Chinese.
+    One thing you must comply to is that there is no way to leave null in the field of 'unit_number' and 'unit_name'.
+    You must fill an answer by analyzing the information given in row. 
 
     # Rules for unit_name Output (CRITICAL)
     1. **Metric unit_names (Keep English)**: 
@@ -219,7 +224,14 @@ def fetch_gemini_response(prompt: str) -> Dict:
     """
     logger.info("[Status] Calling Gemini API...")
     try:
-        response = model.generate_content(prompt)
+        response = model.generate_content(
+            prompt,
+            generation_config=genai.types.GenerationConfig(
+                max_output_tokens=10000,
+                temperature=0.5,
+                response_mime_type="application/json",
+            )
+        )
         cleaned_text = response.text.replace("```json", "").replace("```", "").strip()
         result = json.loads(cleaned_text)
         logger.info("[Status] Response parsed successfully.")
@@ -262,7 +274,7 @@ def update_dataset(df: pd.DataFrame, predictions: Dict) -> Tuple[pd.DataFrame, i
     return df_updated, success_count
 
 
-def main():
+def get_ingredients_info():
     """
     Retrieve icook recipe CSV file from the determined field to MongoDB, collection is recipe_ingredients
     The field is listed below:
@@ -291,29 +303,6 @@ def main():
 
     logger.info(f"Starting execution of {FILENAME}")
 
-    # logger.info("Connecting to MongoDB...")
-    # try:
-    #     conn = mondb.connect_to_local_mongodb()
-    # except Exception as e:
-    #     logger.error(f"Failed to establish MongoDB connection: {e}")
-
-    #     logger.critical(f"Aborting execution of {FILENAME} due to fatal error")
-    #     sys.exit(1)
-
-    # logger.info(f"Connected to MongoDB")
-
-    # logger.info("Connecting to Database, mydatabase...")
-    # try:
-    #     db = conn[DATABASE]
-    #     logger.info("Connected to Database, mydatabase...")
-    # except Exception as e:
-    #     logger.error(f"Failed to connect to Database: {e}")
-    #     conn.close()
-    #     logger.critical(f"Closed connection to MongoDB")
-    #     logger.critical(f"Aborting execution of {FILENAME} due to fatal error")
-    #     sys.exit(1)
-
-    # collection = db[COLLECTION]
     try:
         with open(file=CSV_FILE_PATH, mode="r", encoding="utf-8-sig") as csv:
             raw_df = pd.read_csv(csv)
@@ -336,7 +325,7 @@ def main():
             "quantity",
         ]
         ingredient_df = raw_df[mask]
-        int_time, upd_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S"), datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        int_time, upd_time = datetime.now(tz=TZ).strftime("%Y-%m-%d %H:%M:%S"), datetime.now(tz=TZ).strftime("%Y-%m-%d %H:%M:%S")
         ingredient_df["ins_timestamp"] = int_time
         ingredient_df["upd_timestamp"] = upd_time
 
@@ -349,29 +338,26 @@ def main():
         logger.info("Unwinding ...")
         ingredient_df_explode = unwind(ingredient_df, "ingredients")
         logger.info("Unwinding completed")
-        # Remove parentheses of values of field ingredients
-        # ingredient_df_explode["Ingredient_Name"] = ingredient_df_explode["ingredients"].apply(remove_parentheses)
-        # ingredient_df_explode.info()
 
         ### Separate the quantity to get the number part and the unit part dependently
         # Get unit
         logger.info("Retrieving unit only from quantity ...")
-        ingredient_df_explode["unit_name"] = ingredient_df_explode["quantity"].apply(unit)
+        ingredient_df["unit_name"] = ingredient_df["quantity"].astype(str).apply(unit)
         logger.info("Retrieved unit only from quantity")
 
-        ingredient_df_explode["unit_name"] = ingredient_df_explode["unit_name"].apply(unit_convertion)
+        ingredient_df["unit_name"] = ingredient_df["unit_name"].apply(unit_convertion)
 
         # Get num
-        ingredient_df_explode["unit_number"] = ingredient_df_explode["quantity"].apply(num)
+        ingredient_df["unit_number"] = ingredient_df["quantity"].astype(str).apply(num)
 
 
         criteria = ["適量", "少許", "依喜好"]
-        ingredient_df_explode.loc[ingredient_df_explode["unit_name"].isin(criteria), "unit_number"] = float(1)
+        ingredient_df.loc[ingredient_df["unit_name"].isin(criteria), "unit_number"] = float(1)
 
         ### Starting LLM out of Gemini 2.5 flash
 
         # 1.Filter rows (Auto-fill metric units first, return rest for LLM)
-        df = ingredient_df_explode.reset_index(drop=True)
+        df = ingredient_df.reset_index(drop=True)
         df_to_process = get_rows_needing_processing(df)
 
         df_final = pd.DataFrame()
@@ -390,7 +376,7 @@ def main():
 
         else:
             logger.info("[Result] No rows required LLM inference. All data is clean or auto-filled.")
-            df_final = ingredient_df_explode
+            df_final = ingredient_df
         ### Processing LLM out of Gemini 2.5 flash
 
         df_final["unit_number"] = df_final["unit_number"].apply(lambda x: float(x)) 
@@ -398,30 +384,12 @@ def main():
         # Save the final result into CSV file
         df_final.to_csv(SAVED_FILE_PATH, index=False)
 
-        # Convert DataFrame into Dict
-        # logger.info("Converting dataframe to list of dictionaries...")
-        # result_list = df_final.to_dict(orient="records")
-
-        # Load to MongoDB(MySQL)
-        # try:
-        #     lines = len(result_list)
-        #     collection.insert_many(result_list)
-        #     result_list.clear()
-        #     logger.info(f"Inserted {lines} records")
-        #     logger.info(f"Execution completed")
-
-
-        # except Exception as e:
-            # logger.error(f"Failed to upload converted file to {collection}: {e}")
-
     except Exception as e:
         logger.error(f"{e}")
 
     finally:
-        # conn.close()
-        # logger.info(f"Disconnect to MongoDB")
         logger.info(f"Finished execution of {FILENAME}")
 
 
 if __name__ == "__main__":
-    main()
+    get_ingredients_info()
