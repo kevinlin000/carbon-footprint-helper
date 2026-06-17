@@ -3,6 +3,16 @@ airflow/data/
 airflow/logs/
 airflow/logs/scheduler/
 
+# crawled / generated data outputs (DO NOT track large data dumps)
+src/kevin_ytower_crawler/ytower_csv_output/
+src/rose_ciemission/CFP_P_02_data.csv
+*.csv.gz
+# note: small seed/cache assets (e.g. unit_mapping_db.csv) are kept on purpose
+
+# OS / editor cruft
+.DS_Store
+**/.DS_Store
+
 # locally devlop
 local/
 

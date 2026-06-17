@@ -7,8 +7,11 @@ import warnings
 # ⚠️ 抑制因 verify=False 而產生的警告
 warnings.filterwarnings('ignore', category=InsecureRequestWarning) 
 
-# **請替換成您的 API Key**
-YOUR_API_KEY = "***REVOKED-KEY-REDACTED***" 
+# API Key 從環境變數讀取，禁止硬編在原始碼（避免提交到公開 repo 洩漏）
+# 使用前：export MOENV_API_KEY=你的金鑰
+YOUR_API_KEY = os.getenv("MOENV_API_KEY")
+if not YOUR_API_KEY:
+    raise SystemExit("缺少環境變數 MOENV_API_KEY，請先設定後再執行")
 DATA_ID = "CFP_P_02"
 LIMIT = 1200 # 每次最大擷取筆數
 
