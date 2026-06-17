@@ -94,27 +94,48 @@ def parse_weight(raw_weight, unit: str) -> float:
         return 0.0
 
 
-def compute_grams(name: str, unit: str, weight: float,
-                  ai_mapping: Optional[Dict[Tuple[str, str], float]] = None) -> Optional[float]:
-    """Convert `weight` in `unit` to grams using a fixed priority order:
+# Tier tags returned by resolve(), in priority order. "ai_cache" means a value
+# the LLM previously learned and we served for free; "miss" means we would have
+# to call the LLM.
+METHOD_SPECIFIC = "specific_rule"
+METHOD_STANDARD = "standard_unit"
+METHOD_CACHE = "ai_cache"
+METHOD_VOLUME = "volume_approx"
+METHOD_MISS = "miss"
+
+
+def resolve(name: str, unit: str, weight: float,
+            ai_mapping: Optional[Dict[Tuple[str, str], float]] = None
+            ) -> Tuple[Optional[float], str]:
+    """Resolve grams using a fixed priority order, returning (grams, method).
 
       1. ingredient-specific rule (most specific suffix match)
       2. standard mass unit
-      3. AI-learned (name, unit) mapping
+      3. AI-learned (name, unit) mapping  ← served from cache, no API call
       4. generic volume → ml approximation
 
-    Returns grams (float) or None when no rule applies (the caller treats None
-    as "could not normalize").
+    `method` is one of the METHOD_* tags, used for cache observability and for
+    the offline eval harness. Returns (None, "miss") when nothing applies.
     """
     ai_mapping = ai_mapping or {}
 
     specific_val = match_specific_rule(name, unit)
     if specific_val is not None:
-        return weight * specific_val
+        return weight * specific_val, METHOD_SPECIFIC
     if unit in STANDARD_RULES:
-        return weight * STANDARD_RULES[unit]
+        return weight * STANDARD_RULES[unit], METHOD_STANDARD
     if (name, unit) in ai_mapping:
-        return weight * ai_mapping[(name, unit)]
+        return weight * ai_mapping[(name, unit)], METHOD_CACHE
     if unit in VOLUME_TO_ML:
-        return weight * VOLUME_TO_ML[unit]
-    return None
+        return weight * VOLUME_TO_ML[unit], METHOD_VOLUME
+    return None, METHOD_MISS
+
+
+def compute_grams(name: str, unit: str, weight: float,
+                  ai_mapping: Optional[Dict[Tuple[str, str], float]] = None) -> Optional[float]:
+    """Convert `weight` in `unit` to grams (see resolve() for the priority order).
+
+    Returns grams (float) or None when no rule applies. Thin wrapper over
+    resolve() so the priority logic has a single source of truth.
+    """
+    return resolve(name, unit, weight, ai_mapping)[0]

@@ -1,0 +1,57 @@
+name,unit,expected_g_per_unit,note
+鹽,公克,1,standard
+醬油,克,1,standard
+低筋麵粉,g,1,standard
+豬肉,公斤,1000,standard
+牛肉,kg,1000,standard
+薑,兩,37.5,standard
+排骨,斤,600,standard
+雞蛋,個,55,specific egg
+全蛋,個,55,specific egg
+蛋黃,個,18,specific egg yolk
+蛋白,個,33,specific egg white
+連殼雞蛋,個,62,specific egg in shell
+白米,杯,185,specific rice cup (rule underestimates)
+糯米粉,杯,130,specific
+砂糖,杯,210,specific sugar cup
+細砂糖,杯,210,specific
+低筋麵粉,杯,120,specific flour cup
+中筋麵粉,杯,125,specific
+高筋麵粉,杯,127,specific
+沙拉油,杯,218,specific oil cup
+奶油,大匙,14,specific butter tbsp
+水,杯,240,volume water 1g/ml
+高湯,杯,245,volume
+醬油,大匙,16,volume soy tbsp
+米酒,大匙,15,volume
+白醋,小匙,5,volume
+香油,小匙,5,volume
+糖,小匙,4,volume sugar tsp (rule overestimates)
+鹽,小匙,6,volume salt tsp (rule underestimates)
+太白粉,大匙,9,volume starch tbsp
+蔥,把,40,vague handful (rule underestimates)
+香菜,把,20,vague
+鹽,少許,0.4,vague pinch
+胡椒,少許,0.3,vague
+油,適量,1.0,vague
+香菇,朵,15,uncovered needs AI
+乾香菇,朵,5,uncovered
+新鮮香菇,朵,18,uncovered
+蒜頭,瓣,5,uncovered clove
+蔥,根,15,uncovered stalk
+辣椒,根,5,uncovered
+番茄,顆,120,uncovered
+牛番茄,顆,150,uncovered
+馬鈴薯,顆,150,uncovered
+洋蔥,顆,160,uncovered
+檸檬,顆,100,uncovered
+香蕉,根,120,uncovered
+蘋果,顆,200,uncovered
+雞胸肉,片,120,uncovered slice
+吐司,片,30,uncovered
+豆腐,塊,300,uncovered block
+培根,片,20,uncovered
+青椒,顆,100,uncovered
+小黃瓜,條,100,uncovered
+紅蘿蔔,條,150,uncovered
+玉米,根,250,uncovered (regression: must NOT match 米 rule)

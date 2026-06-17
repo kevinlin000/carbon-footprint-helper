@@ -4,6 +4,7 @@ import time
 import os
 import re
 import argparse
+from collections import Counter
 from pathlib import Path
 from typing import List, Dict, Optional, Union
 from google import genai
@@ -18,8 +19,11 @@ from normalizer_rules import (
     VOLUME_TO_ML,
     match_specific_rule,
     parse_weight,
-    compute_grams,
+    resolve,
 )
+# Pydantic schema validation for LLM responses (reject malformed output at the
+# boundary instead of corrupting the cache). See schemas.py.
+from schemas import parse_llm_response, LLMResponseError
 
 # ================= CONFIGURATION =================
 # 請記得確認這裡的 API KEY
@@ -100,7 +104,13 @@ class IngredientNormalizer:
                     contents=prompt,
                     config=types.GenerateContentConfig(response_mime_type="application/json")
                 )
-                return self._clean_and_parse_json(response.text)
+                # Validate against the schema; a malformed/hallucinated response
+                # is rejected here instead of silently poisoning the cache.
+                batch = parse_llm_response(response.text)
+                return batch.model_dump()
+            except LLMResponseError as e:
+                print(f" Invalid LLM response ({attempt+1}/{max_retries}): {e}")
+                time.sleep(2)
             except Exception as e:
                 print(f" API Error ({attempt+1}/{max_retries}): {e}")
                 time.sleep(2)
@@ -171,13 +181,15 @@ class IngredientNormalizer:
             ai_mapping = {}
 
         count = 0
+        method_stats: Counter = Counter()
         for _, row in df.iterrows():
             # --- [核心邏輯：委派給 normalizer_rules 的純函式] ---
             u = str(row.get('Unit', ''))
             name = str(row.get('Ingredient_Name', ''))
 
             w = parse_weight(row.get('Weight'), u)
-            normalized_g = compute_grams(name, u, w, ai_mapping)
+            normalized_g, method = resolve(name, u, w, ai_mapping)
+            method_stats[method] += 1
 
             # 準備寫入資料
             data_row = row.to_dict()
@@ -194,7 +206,11 @@ class IngredientNormalizer:
         if self.kafka_producer:
             self.kafka_producer.flush()
             self.kafka_producer.close()
-        
+
+        # Cache observability: how each row was resolved, and how many LLM calls
+        # the cache saved at serve time.
+        print(f" 單位換算來源分布: {dict(method_stats)}")
+        print(f" cache 命中（serve 時省下的 AI 呼叫）: {method_stats['ai_cache']} 筆")
         print(f" 全部完成！共寫入 {count} 筆資料到 Topic: {kafka_topic}")
 
 if __name__ == "__main__":
