@@ -13,6 +13,9 @@ src/rose_ciemission/CFP_P_02_data.csv
 .DS_Store
 **/.DS_Store
 
+# personal interview / resume prep (keep out of public repo)
+report.md
+
 # locally devlop
 local/
 
