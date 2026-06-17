@@ -10,9 +10,20 @@ from google import genai
 from google.genai import types
 from kafka import KafkaProducer
 
+# Pure conversion logic lives in normalizer_rules.py so it can be unit-tested
+# without pandas/genai/kafka. See test_normalizer_rules.py.
+from normalizer_rules import (
+    STANDARD_RULES,
+    SPECIFIC_RULES,
+    VOLUME_TO_ML,
+    match_specific_rule,
+    parse_weight,
+    compute_grams,
+)
+
 # ================= CONFIGURATION =================
 # 請記得確認這裡的 API KEY
-API_KEY = os.getenv("GEMINI_API_KEY", "請填入API KEY") 
+API_KEY = os.getenv("GEMINI_API_KEY", "請填入API KEY")
 MODEL_NAME = "gemini-2.5-flash"
 KAFKA_SERVER = 'kafka:9092'  # Docker 內部使用的 Kafka 位址
 
@@ -20,35 +31,6 @@ KAFKA_SERVER = 'kafka:9092'  # Docker 內部使用的 Kafka 位址
 CURRENT_DIR = Path(__file__).parent
 MAPPING_DB_FILE = CURRENT_DIR / "unit_mapping_db.csv"
 
-# ================= 轉換規則庫  =================
-STANDARD_RULES: Dict[str, float] = {
-    "kg": 1000, "公斤": 1000, 
-    "g": 1, "克": 1, "公克": 1,
-    "斤": 600, "台斤": 600, 
-    "兩": 37.5, 
-    "磅": 453.6, "lb": 453.6, 
-    "oz": 28.35, "盎司": 28.35,
-    "少許": 0.5, "適量": 1.0, "一小撮": 0.5, "把": 30.0,
-}
-
-SPECIFIC_RULES: Dict[tuple, float] = {
-    ("蛋", "個"): 50.0, ("雞蛋", "個"): 50.0, ("全蛋", "個"): 50.0,
-    ("蛋黃", "個"): 20.0, ("蛋白", "個"): 30.0, ("連殼雞蛋", "個"): 65.0, 
-    ("B.雞蛋", "顆"): 50.0,
-    ("白米", "杯"): 145.0, ("米", "杯"): 145.0, ("糯米粉", "杯"): 120.0,
-    ("糖", "杯"): 200.0, ("砂糖", "杯"): 200.0, ("細砂糖", "杯"): 200.0,
-    ("麵粉", "杯"): 120.0, ("低筋麵粉", "杯"): 120.0, 
-    ("中筋麵粉", "杯"): 120.0, ("高筋麵粉", "杯"): 120.0,
-    ("油", "杯"): 227.0, ("奶油", "大匙"): 13.0,
-}
-
-VOLUME_TO_ML: Dict[str, float] = {
-    "大匙": 15, "tbsp": 15, "T": 15, "匙": 15,
-    "小匙": 5, "tsp": 5, "t": 5, "茶匙": 5,
-    "杯": 240, "cup": 240, "C": 240, "米杯": 180,
-    "ml": 1, "cc": 1, "㏄": 1, "公升": 1000, "L": 1000,
-    "又1/2杯": 360, "又1/2大匙": 22.5
-}
 
 class IngredientNormalizer:
     def __init__(self, kafka_server=KAFKA_SERVER):
@@ -149,12 +131,8 @@ class IngredientNormalizer:
         for _, row in candidates.iterrows():
             name, unit = str(row['Ingredient_Name']), str(row['Unit'])
             if unit in STANDARD_RULES or unit in VOLUME_TO_ML: continue
-            
-            matched_specific = False
-            for (r_n, r_u), _ in SPECIFIC_RULES.items():
-                if r_n in name and r_u == unit: 
-                    matched_specific = True; break
-            if matched_specific: continue
+
+            if match_specific_rule(name, unit) is not None: continue
 
             if (name, unit) in existing_db_keys: continue
             unknown_pairs.append({'name': name, 'unit': unit})
@@ -194,40 +172,12 @@ class IngredientNormalizer:
 
         count = 0
         for _, row in df.iterrows():
-            # --- [核心邏輯開始] ---
-            w_str = str(row.get('Weight', 0))
+            # --- [核心邏輯：委派給 normalizer_rules 的純函式] ---
             u = str(row.get('Unit', ''))
             name = str(row.get('Ingredient_Name', ''))
-            
-            try:
-                if pd.isna(row.get('Weight')) or w_str.lower() in ['nan', 'null', '']:
-                    w = 1.0 if (u in STANDARD_RULES or u in VOLUME_TO_ML) else 0
-                elif '/' in w_str: w = float(eval(w_str))
-                else: w = float(w_str)
-            except: w = 0
 
-            normalized_g = 0.0
-            found = False
-            
-            # 優先順序 1: 特殊規則 (Specific Rules)
-            for (r_n, r_u), val in SPECIFIC_RULES.items():
-                if r_n in name and r_u == u: 
-                    normalized_g = w * val
-                    found = True
-                    break
-            
-            if not found:
-                # 優先順序 2: 標準單位 (Standard Rules)
-                if u in STANDARD_RULES:
-                    normalized_g = w * STANDARD_RULES[u]
-                # 優先順序 3: AI 知識庫 (AI Mapping)
-                elif (name, u) in ai_mapping:
-                    normalized_g = w * ai_mapping[(name, u)]
-                # 優先順序 4: 容積單位 (Volume Rules)
-                elif u in VOLUME_TO_ML:
-                    normalized_g = w * VOLUME_TO_ML[u]
-                else:
-                    normalized_g = None 
+            w = parse_weight(row.get('Weight'), u)
+            normalized_g = compute_grams(name, u, w, ai_mapping)
 
             # 準備寫入資料
             data_row = row.to_dict()
