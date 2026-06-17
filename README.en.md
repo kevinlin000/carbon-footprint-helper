@@ -14,10 +14,15 @@ Docker Compose · Google Cloud (Compute Engine, GCS, Secret Manager) · Gemini A
 
 ## Highlights
 
+This project is positioned as an **LLM-augmented data pipeline** — the point is
+not "build a chatbot" but to use an LLM as a data-cleaning step inside ETL,
+performing entity normalization over ~250k ingredient rows, **and to quantify
+the resulting data quality with a reproducible offline evaluation.**
+
 - **End-to-end data pipeline** — source crawling → Kafka → staged data → ETL → MySQL warehouse → GCS → application, fully orchestrated by Airflow with date-based backfill.
-- **Cost-aware LLM integration** — a three-tier fallback plus a self-learning cache reduces LLM spend to only the unseen cases (details below).
-- **Testable core logic** — the pure conversion rules and computation are isolated into a dependency-free module with unit tests.
-- **Honest engineering trade-offs** — known limitations and "what I'd do differently" are documented (see Limitations).
+- **Cost-aware LLM integration** — a three-tier fallback plus a self-learning cache reduces LLM spend to only the unseen cases.
+- **Measurable data quality** — an offline eval harness reports coverage / accuracy / MAE against a hand-labeled golden set, turning "roughly accurate" into concrete numbers (see below).
+- **Testable core logic** — pure logic and LLM schema validation are isolated into dependency-free modules with 24 unit tests.
 
 This is a multi-person data-engineering project; this repository is the version
 I (Lin Ting-Wei) maintain, focused on the crawler and data-normalization
@@ -110,11 +115,33 @@ Design considerations:
 
 - **Cost control** — a cache hit is free; only unknown combinations incur a paid LLM call.
 - **Self-learning** — the longer it runs, the more complete the local table, the higher the hit rate, the lower the cost.
-- **Resilience** — LLM calls have retries and tolerant JSON parsing; if Kafka is unavailable it degrades to "compute only, don't publish".
-- **Testability** — pure logic lives in `normalizer_rules.py`, decoupled from I/O and independently testable.
+- **Structured output validation** — LLM responses are validated against a Pydantic schema (`g_per_unit >= 0`, etc.); malformed or hallucinated output is rejected at the boundary so it never poisons the cache.
+- **Observability** — the pipeline prints the per-tier resolution breakdown and "LLM calls saved by cache" on completion.
+
+### Data-quality evaluation (offline eval harness)
+
+"Used an LLM" does not mean "the data is correct." A hand-labeled golden set
+drives an **offline evaluation** (no live LLM call — reproducible and
+CI-friendly) that turns data quality into measurable metrics:
+
+```text
+$ python3 eval_normalizer.py
+  golden samples      : 56
+  coverage            : 100.0%   (56/56)
+  accuracy (±25%)     : 82.1%    of covered
+  MAE                 : 9.97 g   (covered only)
+  resolution method   : ai_cache 23 · specific_rule 14 · standard_unit 12 · volume_approx 7
+  API calls served from cache : 23
+```
+
+This makes "normalization is roughly accurate" verifiable, and enables
+before/after comparison when rules change or the model is swapped.
+See [`eval_normalizer.py`](src/kevin_food_unit_normalization/eval_normalizer.py)
+and [`eval/golden_units.csv`](src/kevin_food_unit_normalization/eval/golden_units.csv).
 
 Code: [`normalizer_rules.py`](src/kevin_food_unit_normalization/normalizer_rules.py)
-(pure logic) and [`main.py`](src/kevin_food_unit_normalization/main.py)
+(pure logic), [`schemas.py`](src/kevin_food_unit_normalization/schemas.py)
+(LLM output validation), and [`main.py`](src/kevin_food_unit_normalization/main.py)
 (I/O + AI orchestration).
 
 ### Two-stage AI: qualify first, then quantify
@@ -143,7 +170,7 @@ Knowing where a system falls short matters more than pretending it is perfect:
 
 - **Kafka is over-engineered for this context** — a single VM with daily batches can be wired directly via Airflow; single-node Kafka offers no real high availability. A redo would start with a queue table / direct connection and introduce Kafka only once there are multiple consumers or real-time needs.
 - **Carbon matching uses lexical similarity** (difflib) — "beef" and "beef soup" are textually close but have very different footprints. This should move to Chinese semantic embeddings or BM25, with a confidence score flagging low-confidence matches as untrusted.
-- **Vague units are hand-tuned estimates** — "a pinch" = 0.5 g, "a handful" = 30 g, etc. are not measured. A labeled ground-truth set should be built to quantify MAE and make the error verifiable.
+- **Vague units are hand-tuned estimates** — "a pinch" = 0.5 g, "a handful" = 30 g, etc. are not measured. The error is now quantified via the golden set (see eval harness); the next step is to expand the golden set and recalibrate rules where MAE is high.
 - **Government API SSL handling** — the original code bypassed certificate errors with `verify=False`, which disables verification rather than solving it; the correct fix is a complete CA chain or a mounted certificate.
 - **No data-quality monitoring** — the daily crawler has no anomaly alerts (sudden row-count drops / abnormal null rates); a validation task should be added to the DAG.
 
@@ -161,12 +188,12 @@ poetry run python3 src/kevin_food_unit_normalization/main.py \
     --input <input.csv> --topic <kafka_topic> --source ytower
 ```
 
-### Tests
+### Tests & evaluation
 
 ```shell
 cd src/kevin_food_unit_normalization
-python3 -m pytest -q              # requires pytest
-python3 test_normalizer_rules.py # or run directly, no pytest needed
+python3 -m pytest -q          # 24 tests: rule logic + LLM schema validation + eval harness
+python3 eval_normalizer.py    # offline data-quality evaluation (no LLM call, CI-friendly)
 ```
 
 ---

@@ -16,10 +16,13 @@ Docker Compose · Google Cloud (Compute Engine, GCS, Secret Manager) · Gemini A
 
 ## Highlights
 
+本專案的定位是 **LLM 輔助的資料管線（LLM-augmented data pipeline）** —— 重點不在「做一個聊天機器人」，
+而是把 LLM 當成 ETL 中的資料清洗工具，對 25 萬行食材做實體正規化，**並用可重現的離線評估去量化它產出的資料品質**。
+
 - **端到端資料管線**：來源爬取 → Kafka → staged data → ETL → MySQL 倉儲 → GCS → 應用，全程由 Airflow 排程、支援日期 backfill。
-- **成本感知的 LLM 整合**：三層 fallback + 自我學習 cache，把每筆都打 LLM 的成本降到只在「沒見過的組合」才付費（詳見下方）。
-- **可測試的核心邏輯**：純轉換規則與計算抽離為無外部依賴模組，附單元測試。
-- **誠實的工程取捨**：明列已知限制與「重做會怎麼改」（見 Limitations）。
+- **成本感知的 LLM 整合**：三層 fallback + 自我學習 cache，把每筆都打 LLM 的成本降到只在「沒見過的組合」才付費。
+- **資料品質可量化**：離線 eval harness 對手標 golden set 量測 coverage / accuracy / MAE，把「還算準」變成具體數字（見下方）。
+- **可測試的核心邏輯**：純邏輯與 LLM schema 驗證抽離為無外部依賴模組，24 個單元測試。
 
 這是一個多人協作的資料工程專案；本 repository 是我（林庭蔚）維護的版本，聚焦於我設計與實作的爬蟲與資料正規化模組。
 
@@ -104,11 +107,31 @@ compute_grams(name, unit, weight)  固定優先序，能本地算就不打 AI：
 
 - **成本控制** — cache 命中即免費；只有未知組合才付費呼叫 LLM。
 - **自我學習** — 跑越久，本地對照表越完整，命中率越高、花費越低。
-- **韌性** — LLM 呼叫含 retry 與 JSON 容錯解析；Kafka 不可用時退化為「只計算不傳送」。
-- **可測性** — 純邏輯位於 `normalizer_rules.py`，與 I/O 解耦，可獨立測試。
+- **結構化輸出驗證** — LLM 回應以 Pydantic schema 驗證（`g_per_unit ≥ 0` 等），格式錯誤或幻覺直接在邊界拒絕，不讓壞值污染 cache。
+- **可觀測** — pipeline 結束印出各層命中分布與「cache 省下的 AI 呼叫數」。
 
 程式：[`normalizer_rules.py`](src/kevin_food_unit_normalization/normalizer_rules.py)（純邏輯）、
+[`schemas.py`](src/kevin_food_unit_normalization/schemas.py)（LLM 輸出驗證）、
 [`main.py`](src/kevin_food_unit_normalization/main.py)（I/O 與 AI 編排）。
+
+### 資料品質評估 (offline eval harness)
+
+「用了 LLM」不等於「資料是對的」。本專案用一組手標 golden set 做**離線評估**（不呼叫線上 LLM，
+可重現、可進 CI），把資料品質變成可量化指標：
+
+```text
+$ python3 eval_normalizer.py
+  golden samples      : 56
+  coverage            : 100.0%   (56/56)
+  accuracy (±25%)     : 82.1%    of covered
+  MAE                 : 9.97 g   (covered only)
+  resolution method   : ai_cache 23 · specific_rule 14 · standard_unit 12 · volume_approx 7
+  API calls served from cache : 23
+```
+
+這讓「正規化還算準」變成可被檢驗的數字，也能在改規則 / 換模型時做前後比較。
+程式：[`eval_normalizer.py`](src/kevin_food_unit_normalization/eval_normalizer.py)、
+golden set：[`eval/golden_units.csv`](src/kevin_food_unit_normalization/eval/golden_units.csv)。
 
 ### 兩階段 AI：先定性、再定量
 
@@ -135,7 +158,7 @@ compute_grams(name, unit, weight)  固定優先序，能本地算就不打 AI：
 
 - **Kafka 為此情境的過度設計** — 單台 VM、每日批次的場景以 Airflow 直接串接即可；單機 Kafka 並無真正高可用。重做會先用 queue table / 直連，待確有多 consumer 或即時需求再導入。
 - **碳排比對採字面相似度**（difflib）— 「牛肉」與「牛肉湯」字面接近但碳排差異大。應改用中文語意向量或 BM25，並對匹配加上信心分數，低分標記為不可信。
-- **模糊單位為經驗估計值** — 少許 = 0.5 g、把 = 30 g 等非量測值。應建立人工標註 ground truth，量化 MAE，使誤差可驗證。
+- **模糊單位為經驗估計值** — 少許 = 0.5 g、把 = 30 g 等非量測值。已用 golden set 量化誤差（見 eval harness）；下一步是擴大 golden set 並針對 MAE 偏高的單位校正規則。
 - **政府 API 的 SSL 處理** — 原始程式以 `verify=False` 繞過憑證錯誤；那是停用驗證而非解決，正解應帶入完整 CA 鏈或掛載憑證。
 - **缺資料品質監控** — 每日爬蟲無異常告警（筆數驟降 / null 率異常），應於 DAG 加入驗證 task。
 
@@ -153,12 +176,12 @@ poetry run python3 src/kevin_food_unit_normalization/main.py \
     --input <input.csv> --topic <kafka_topic> --source ytower
 ```
 
-### Tests
+### Tests & evaluation
 
 ```shell
 cd src/kevin_food_unit_normalization
-python3 -m pytest -q          # 需 pytest
-python3 test_normalizer_rules.py   # 或免安裝直接執行
+python3 -m pytest -q                # 24 tests：規則邏輯 + LLM schema 驗證 + eval harness
+python3 eval_normalizer.py          # 離線資料品質評估（不呼叫 LLM、可進 CI）
 ```
 
 ---
