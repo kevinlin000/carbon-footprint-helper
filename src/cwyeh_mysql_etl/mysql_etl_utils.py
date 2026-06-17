@@ -198,7 +198,7 @@ def get_mysql_connection(
 
 def init_tables(
     conn,
-    db_name='EXAMPLE',
+    db_name='carbon_footprint',
     insert_example_records=True,
     drop_tables_if_exists=False,
     create_index=True,

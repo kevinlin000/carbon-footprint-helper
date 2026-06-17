@@ -12,7 +12,7 @@ if __name__ == "__main__":
     """1. connect to MongoDB"""
     # get connected object, called connection
     client = mongo.connect_to_local_mongodb()
-    db = client["TJR103_icook_recipe_Albert"]  # connect to targeted database
+    db = client["icook_recipe"]  # connect to targeted database
     collection = db["icook_recipe_Albert_stage"]  # connect to targeted collection
     """2. get data from MongoDB"""
     projection = {"_id": 0, "ingredients": 1}

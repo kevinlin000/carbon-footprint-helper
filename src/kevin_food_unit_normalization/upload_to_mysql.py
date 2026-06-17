@@ -8,7 +8,7 @@ DB_HOST = '34.80.161.225'
 DB_PORT = '3307'
 DB_USER = 'root'
 DB_PASS = 'password'
-DB_NAME = 'EXAMPLE'
+DB_NAME = 'carbon_footprint'
 
 TARGET_TABLE = 'unit_normalize_kevin_test' 
 

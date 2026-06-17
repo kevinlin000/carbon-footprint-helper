@@ -8,7 +8,7 @@ DB_HOST = '34.80.161.225'
 DB_PORT = '3307'
 DB_USER = 'root'
 DB_PASS = 'password'
-DB_NAME = 'EXAMPLE'  # 請確認資料庫名稱
+DB_NAME = 'carbon_footprint'  # 請確認資料庫名稱
 
 
 STAGING_TABLE = 'recipes_kevin_test'

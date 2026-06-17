@@ -220,7 +220,7 @@ if __name__ == "__main__":
         conn = mysql_connection()
         if conn:
             print("Connection succeed")
-        conn.select_db("TJR103")
+        conn.select_db("carbon_footprint")
         table_name = "ingredient_normalize"
         schema_ingredient_name_norm = f"""
             CREATE TABLE IF NOT EXISTS `{table_name}` (

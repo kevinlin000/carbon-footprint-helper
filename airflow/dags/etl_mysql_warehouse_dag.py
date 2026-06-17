@@ -85,7 +85,7 @@ def etl_mysql_warehouse():
         print("Running Task 3")
         if res:
             with myetl.get_mysql_connection(
-                host='mysql',port=3306,user='root',db='EXAMPLE',
+                host='mysql',port=3306,user='root',db='carbon_footprint',
             ) as my_conn:
                 myetl.register_recipe(my_conn, res)
                 print('[DONE] insert into recipe')
@@ -104,7 +104,7 @@ def etl_mysql_warehouse():
         """
         if res:
             with myetl.get_mysql_connection(
-                host='mysql',port=3306,user='root',db='EXAMPLE',
+                host='mysql',port=3306,user='root',db='carbon_footprint',
             ) as my_conn:
                 myetl.update_unit_w_u2g(my_conn)
                 myetl.update_ingredient_w_normalize(my_conn)

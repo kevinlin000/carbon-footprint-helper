@@ -9,7 +9,7 @@ DB_HOST = '34.80.161.225'
 DB_PORT = '3307'
 DB_USER = 'root'
 DB_PASS = 'password'
-DB_NAME = 'EXAMPLE'
+DB_NAME = 'carbon_footprint'
 
 BASE_DIR = 'src/kevin_initial_data'
 FILES = {

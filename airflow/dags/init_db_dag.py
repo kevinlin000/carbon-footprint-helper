@@ -29,7 +29,7 @@ default_args = {
     start_date=dt.datetime(2023, 1, 1, tzinfo=TW_TZ),
     catchup=False,
     tags=["init"],
-    params={"db_name":Param("EXAMPLE",type='string')},
+    params={"db_name":Param("carbon_footprint",type='string')},
 )
 def ingest_data_dag():
 
@@ -37,7 +37,7 @@ def ingest_data_dag():
     def init_db_task():
         """
         set up DB
-        - DB default to {EXAMPLE}
+        - DB default to {carbon_footprint}
         """
         ctx = get_current_context()
         config = ctx["dag_run"].conf or {}

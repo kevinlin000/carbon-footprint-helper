@@ -8,7 +8,7 @@ DB_HOST = '34.80.161.225'
 DB_PORT = '3307'
 DB_USER = 'root'
 DB_PASS = 'password'
-DB_NAME = 'EXAMPLE'
+DB_NAME = 'carbon_footprint'
 
 # 輸出的報表檔名
 OUTPUT_FILE = 'final_carbon_emission_report.csv'
