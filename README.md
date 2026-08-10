@@ -186,16 +186,39 @@ python3 eval_normalizer.py          # 離線資料品質評估（不呼叫 LLM�
 
 ---
 
+## 環境變數設定
+
+密碼、連線 URI、API key、token 一律由環境變數提供；缺少必要值時程式直接失敗。複製範本到本機後填入實際值，`.env` 不得提交：
+
+```shell
+cp .env.example .env
+# 編輯 .env，填入實際值
+set -a
+. ./.env
+set +a
+```
+
+四個 MySQL 腳本需要 `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_DATABASE`；Mongo consumer 需要 `MONGO_URI`；Jupyter image 需要 `JUPYTER_TOKEN`。API 與 Airflow 服務依使用情境需要 `GEMINI_API_KEY`、`MY_GOOGLE_TRANS_API_KEY`、`MY_GEMINI_API_KEY`、`AIRFLOW_PASSWORD`。
+
+Mongo Compose 透過 service `env_file` 讀取 repo root 的 `.env`，啟動前須填 `MONGO_INITDB_ROOT_USERNAME`、`MONGO_INITDB_ROOT_PASSWORD`：
+
+```shell
+docker compose -f src/gina_icook_crawler/mongodb/docker-compose.yml up -d
+```
+
+`MONGO_URI` 中的帳號與密碼必須和 Mongo root 設定一致。
+
+---
+
 ## Deployment
 
 服務以 Docker Compose 部署於 GCP VM（2 vCPU / 8 GB）。
 所有機密透過環境變數 / Secret Manager 注入，**不寫入原始碼**。
 
 ```shell
-export MY_GOOGLE_TRANS_API_KEY=<key>
-export MY_GEMINI_API_KEY=<key>
-export MYSQL_PASSWORD=<password>
-export AIRFLOW_PASSWORD=<password>
+set -a
+. ./.env
+set +a
 
 # build airflow-python image
 docker build -f service/mysql_etl/airflow.Dockerfile -t py_airflow:latest . \

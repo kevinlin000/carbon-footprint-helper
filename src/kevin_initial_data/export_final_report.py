@@ -4,11 +4,11 @@ import os
 from urllib.parse import quote_plus
 
 # ================= 設定區 =================
-DB_HOST = '34.80.161.225'
-DB_PORT = '3307'
-DB_USER = 'root'
-DB_PASS = 'password'
-DB_NAME = 'carbon_footprint'
+DB_HOST = os.environ["MYSQL_HOST"]
+DB_PORT = os.environ["MYSQL_PORT"]
+DB_USER = os.environ["MYSQL_USER"]
+DB_PASS = os.environ["MYSQL_PASSWORD"]
+DB_NAME = os.environ["MYSQL_DATABASE"]
 
 # 輸出的報表檔名
 OUTPUT_FILE = 'final_carbon_emission_report.csv'

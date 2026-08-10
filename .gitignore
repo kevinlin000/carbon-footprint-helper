@@ -1,4 +1,6 @@
 # airflow (DO NOT track logs)
+.env.local
+.env.*.local
 airflow/data/
 airflow/logs/
 airflow/logs/scheduler/

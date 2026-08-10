@@ -15,7 +15,7 @@ import os
 # ===== 基本設定 =====
 KAFKA_BROKER = "kafka-server:9092"
 TOPIC = "icook_recipes"
-MONGO_URI = "mongodb://root:root123@mongo-server:27017"
+MONGO_URI = os.environ["MONGO_URI"]
 MONGO_DB = "icook"
 MONGO_COLLECTION = "recipes"
 
@@ -141,4 +141,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

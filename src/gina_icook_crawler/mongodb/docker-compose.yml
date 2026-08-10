@@ -7,6 +7,5 @@ services:
       - "27017:27017"
     volumes:
       - ./data:/data/db
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: root
-      MONGO_INITDB_ROOT_PASSWORD: root123
+    env_file:
+      - ../../../.env
